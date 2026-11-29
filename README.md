@@ -188,7 +188,7 @@ On tavernworks.dev the game page also loads the site's `/stage.js`, which lets R
 | `notes` | on | `0` turns off viewer notes |
 | `frame` | — | `1` = layout for the Sudoku window of GuildScribe's full stream theme (1464 × 912) |
 | `bg` | — | `transparent` for a see-through background |
-| `rosin` | — | `1` = leaves an empty framed square at the bottom right of the side panel, right above the footer, for Rosin or another on-screen co-host. Place that source over the square in OBS (324 × 324 px at 1920 × 1080). The scores and Live feed move to its left |
+| `rosin` | — | `1` = leaves an empty framed 9:16 portrait at the bottom right of the side panel, right above the footer, for Rosin or another on-screen co-host. At 1920 × 1080 it is 225 × 400 px at x 1646, y 615: give the OBS browser source that width and height and set its position there, with no stretching. The scores and Live feed move to its left |
 | `window` | on | `0` drops the player-style window frame and its menu bar |
 | `theme` | parchment | Starting colours if none has been picked yet: `tavernworks` for the alternative. View → Theme changes it and the game remembers |
 | `demo` | — | `1` = simulated viewers |
