@@ -186,6 +186,7 @@ Load both sources the same way, as `file:///…` URLs in the URL field (or both 
 | `notes` | on | `0` turns off viewer notes |
 | `frame` | — | `1` = layout for the Sudoku window of GuildScribe's full stream theme (1464 × 912) |
 | `bg` | — | `transparent` for a see-through background |
+| `rosin` | — | `1` = leaves an empty framed square at the bottom right of the side panel, right above the footer, for Rosin or another on-screen co-host. Place that source over the square in OBS (324 × 324 px at 1920 × 1080). The scores and Live feed move to its left |
 | `window` | on | `0` drops the player-style window frame and its menu bar |
 | `theme` | parchment | Starting colours if none has been picked yet: `tavernworks` for the alternative. View → Theme changes it and the game remembers |
 | `demo` | — | `1` = simulated viewers |
