@@ -169,6 +169,8 @@ OBS only draws a Browser Source while it's visible (eye icon on), and **Interact
 
 Load both sources the same way, as `file:///…` URLs in the URL field (or both from the same website). The control page talks to the game through shared browser storage, so the two must have the same origin.
 
+On tavernworks.dev the game page also loads the site's `/stage.js`, which lets Rosin, Stoned Sheamus's AI co-host, send the same commands (new puzzle, pause, resume, hint, clear notes, level, puzzle type) and flash or hide the board. It only does anything in an OBS that holds Rosin's stage pass; for everyone else it stays idle.
+
 ## URL options
 
 | Param | Default | Meaning |
