@@ -19,7 +19,7 @@ The game is free to play, on stream or solo. Two extras unlock at **[sudoku.tave
 - **The downloads** (the stream version to run from your computer, and the solo offline copy): included for subscribers of stonedsheamus on Twitch.
 - **Bonus themes:** Moonlit Grove, Dragonfire and Frost Keep, under **View → Theme** (or **Look** in solo play). Also included for subscribers. Locked ones show a 🔒.
 
-Not subscribed? Each extra can also be bought once on the same page, through Stripe's checkout, and stays unlocked for that Twitch account (a refund or a chargeback locks it again).
+Not subscribed? Each extra can also be bought once on the same page for $6.99, through Stripe's checkout, and stays unlocked for that Twitch account (a refund or a chargeback locks it again).
 
 Signed in on the setup screen at tavernworks.dev/sudoku/play, your **stream key** goes into the Browser Source link by itself (`&key=…`), so the bonus themes work in OBS with no sign-in there. A key only works on its own account's channel (or in solo play).
 
