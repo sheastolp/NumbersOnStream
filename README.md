@@ -19,6 +19,8 @@ The game is free to play, on stream or solo. Two extras unlock at **[sudoku.tave
 - **The downloads** (the stream version to run from your computer, and the solo offline copy): included for subscribers of stonedsheamus on Twitch.
 - **Bonus themes:** Moonlit Grove, Dragonfire and Frost Keep, under **View → Theme** (or **Look** in solo play). Also included for subscribers. Locked ones show a 🔒.
 
+Not subscribed? Each extra can also be bought once on the same page, through Stripe's checkout, and stays unlocked for that Twitch account (a refund or a chargeback locks it again).
+
 Signed in on the setup screen at tavernworks.dev/sudoku/play, your **stream key** goes into the Browser Source link by itself (`&key=…`), so the bonus themes work in OBS with no sign-in there. A key only works on its own account's channel (or in solo play).
 
 ## Play it yourself (no stream)
@@ -221,6 +223,6 @@ On tavernworks.dev the game page also loads the site's `/stage.js`, which lets R
 - `START HERE.txt`: short setup steps for people who downloaded the zip
 - `tools/package.sh`: builds `dist/sudoku-on-stream.zip` and `dist/sudoku-offline.zip`; given a path to the tavernworks site (`tools/package.sh ../tavernworks`) it also publishes the hosted copy to `/sudoku/play/` and both zips to `/sudoku/`
 - `tools/offline-readme.txt`: the `READ ME.txt` that goes in the offline zip
-- `server.ts` (with `server/`): the unlock server at sudoku.tavernworks.dev: Twitch sign-in, who has which extra, the downloads and the bonus themes' stylesheet. It runs on the Yoga laptop like the Tavernworks bots (`bot-host/` in the tavernworks repo); settings in `.env.example`. Tests: `deno test --allow-env --allow-read --allow-write --allow-run=unzip test/`
+- `server.ts` (with `server/`): the unlock server at sudoku.tavernworks.dev: Twitch sign-in, who has which extra, the downloads, the bonus themes' stylesheet and Stripe checkout. It runs on the Yoga laptop like the Tavernworks bots (`bot-host/` in the tavernworks repo); settings in `.env.example`. Tests: `deno test --allow-env --allow-read --allow-write --allow-run=unzip test/`
 
 It uses plain HTML/JS with no build step and no dependencies, so it works straight from disk (`file://`).

@@ -5,6 +5,10 @@ Deno.env.set("TWITCH_CLIENT_ID", "cid");
 Deno.env.set("TWITCH_CLIENT_SECRET", "csecret");
 Deno.env.set("SESSION_SECRET", "x".repeat(64));
 Deno.env.set("OWNER_LOGIN", "stonedsheamus");
+Deno.env.set("STRIPE_SECRET_KEY", "sk_test_fake");
+Deno.env.set("STRIPE_WEBHOOK_SECRET", "whsec_fake");
+Deno.env.set("STRIPE_PRICE_DOWNLOAD", "price_dl");
+Deno.env.set("STRIPE_PRICE_COSMETICS", "price_th");
 
 // Fake Twitch: viewer 111 "subbie" subscribes, 222 "plain" doesn't, 999 is the owner.
 const USERS: Record<string, { id: string; login: string; display_name: string }> = {
@@ -13,6 +17,7 @@ const USERS: Record<string, { id: string; login: string; display_name: string }>
   "code-owner": { id: "999", login: "stonedsheamus", display_name: "StonedSheamus" },
 };
 let lastToken = "";
+let lastCheckout = new URLSearchParams();
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
@@ -28,6 +33,14 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     if (url.pathname === "/helix/users") return Response.json({ data: [USERS[tok]] });
     if (url.pathname === "/helix/subscriptions/user") {
       return url.searchParams.get("user_id") === "111" ? Response.json({ data: [{ tier: "1000" }] }) : new Response("{}", { status: 404 });
+    }
+  }
+  if (url.hostname === "api.stripe.com") {
+    assert(new Headers(init?.headers).get("Authorization") === "Bearer sk_test_fake", "stripe key sent");
+    if (url.pathname.startsWith("/v1/prices/")) return Response.json({ id: url.pathname.split("/").pop(), unit_amount: url.pathname.endsWith("price_dl") ? 500 : 300, currency: "usd" });
+    if (url.pathname === "/v1/checkout/sessions") {
+      lastCheckout = new URLSearchParams(String(init?.body));
+      return Response.json({ id: "cs_test_1", url: "https://checkout.stripe.com/c/pay/cs_test_1" });
     }
   }
   return realFetch(input, init);
@@ -151,4 +164,54 @@ Deno.test("the zips match tools/package.sh and unzip cleanly", async () => {
     }
     await Deno.remove(f);
   }
+});
+
+async function webhook(event: unknown, secret = "whsec_fake") {
+  const body = JSON.stringify(event);
+  const t = Math.floor(Date.now() / 1000);
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${t}.${body}`)));
+  const hex = Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+  return await handle(new Request(`${BASE}/stripe/webhook`, { method: "POST", body, headers: { "stripe-signature": `t=${t},v1=${hex}` } }));
+}
+
+Deno.test("buying with Stripe: checkout for the signed-in account, unlocked by the signed webhook, locked again on refund", async () => {
+  const s = await signIn("code-plain");
+  const ck = { cookie: `sos_session=${encodeURIComponent(s)}` };
+  const pg = await (await handle(new Request(`${BASE}/`, { headers: ck }))).text();
+  assert(pg.includes("Buy the downloads · $5.00") && pg.includes("Buy the bonus themes · $3.00"), "buy buttons with prices");
+
+  const evil = await handle(new Request(`${BASE}/buy/cosmetics`, { method: "POST", headers: { ...ck, origin: "https://evil.example" } }));
+  assert(evil.status === 403, "other sites can't start a checkout");
+  const out = await handle(new Request(`${BASE}/buy/cosmetics`, { method: "POST" }));
+  assert(out.status === 303 && out.headers.get("location")!.includes("/auth/login"), "signed out goes to sign-in");
+  const go = await handle(new Request(`${BASE}/buy/cosmetics`, { method: "POST", headers: { ...ck, origin: BASE } }));
+  assert(go.status === 303 && go.headers.get("location") === "https://checkout.stripe.com/c/pay/cs_test_1", "sent to Stripe");
+  assert(lastCheckout.get("client_reference_id") === "222" && lastCheckout.get("metadata[item]") === "cosmetics" && lastCheckout.get("line_items[0][price]") === "price_th" && lastCheckout.get("mode") === "payment", "checkout tied to the account and item");
+
+  const paid = { type: "checkout.session.completed", data: { object: { id: "cs_test_1", client_reference_id: "222", metadata: { item: "cosmetics" }, payment_status: "paid", payment_intent: "pi_1", amount_total: 300, currency: "usd" } } };
+  assert((await webhook(paid, "whsec_wrong")).status === 400, "unsigned webhook refused");
+  assert(!(await me({ cookie: s })).j.cosmetics, "nothing unlocked by a fake webhook");
+  assert((await webhook(paid)).status === 200, "webhook accepted");
+  assert((await webhook(paid)).status === 200, "repeat webhook is fine");
+  let j = (await me({ cookie: s })).j;
+  assert(j.cosmetics && !j.download && j.key, "themes unlocked, download still locked: " + JSON.stringify(j));
+  const pg2 = await (await handle(new Request(`${BASE}/`, { headers: ck }))).text();
+  assert(!pg2.includes("Buy the bonus themes") && pg2.includes("Buy the downloads"), "only the locked item is for sale");
+  const again = await handle(new Request(`${BASE}/buy/cosmetics`, { method: "POST", headers: ck }));
+  assert(again.headers.get("location") === BASE + "/", "can't buy what you have");
+
+  // A pending (bank) payment unlocks only once it succeeds.
+  await webhook({ type: "checkout.session.completed", data: { object: { id: "cs_test_2", client_reference_id: "222", metadata: { item: "download" }, payment_status: "unpaid", payment_intent: "pi_2" } } });
+  assert(!(await me({ cookie: s })).j.download, "pending isn't unlocked");
+  await webhook({ type: "checkout.session.async_payment_succeeded", data: { object: { id: "cs_test_2", client_reference_id: "222", metadata: { item: "download" }, payment_status: "paid", payment_intent: "pi_2" } } });
+  assert((await me({ cookie: s })).j.download, "unlocked once paid");
+
+  await webhook({ type: "charge.refunded", data: { object: { payment_intent: "pi_1", refunded: true } } });
+  j = (await me({ cookie: s })).j;
+  assert(!j.cosmetics && j.download, "refund locks only what was refunded");
+  await webhook(paid); // a late repeat of the old event doesn't re-unlock it
+  assert(!(await me({ cookie: s })).j.cosmetics, "stays locked after a refund");
+  await webhook({ type: "charge.dispute.created", data: { object: { payment_intent: "pi_2" } } });
+  assert(!(await me({ cookie: s })).j.download, "a dispute locks it");
 });

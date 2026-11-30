@@ -7,11 +7,14 @@
 //   - "Sign in with Twitch" (read-only: the viewer's name and whether they
 //     subscribe to the owner's channel; nothing is ever posted)
 //   - who has which unlock: the owner has everything, subscribers get the
-//     downloads, and grants recorded here (for future unlock options)
+//     downloads and the bonus themes, and buyers get what they paid for
 //   - the downloads (/download/*.zip), built from this repo's own files, so
 //     the zips no longer sit in the public site repo
 //   - the bonus themes' stylesheet (/themes.css), only for those who have
 //     them, so they can't be switched on from the public CSS
+//   - buying an unlock with Stripe (optional): a signed-in viewer pays on
+//     Stripe's own checkout page, and Stripe's webhook records the unlock for
+//     that Twitch account. Card details never touch this server.
 //
 // Settings come from the environment (/etc/tavernworks/sudoku.env on the Yoga,
 // made from .env.example). Secrets never go in the repo.
@@ -33,6 +36,11 @@ const ALLOWED_ORIGINS = new Set([SITE_URL, PUBLIC_URL, ...env("ALLOWED_ORIGINS")
 // What a subscription to the owner's channel unlocks: "download,cosmetics" (default), or just one of them.
 const SUB_UNLOCKS = new Set(env("SUB_UNLOCKS", "download,cosmetics").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean));
 const DB_PATH = env("DB_PATH", "./data/sudoku.sqlite");
+// Stripe (optional; leave empty to sell nothing). The secret key and webhook secret come
+// from the Stripe dashboard; each price is a one-time Price made there ("price_...").
+const STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY");
+const STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET");
+const STRIPE_PRICES: Record<string, string> = { download: env("STRIPE_PRICE_DOWNLOAD"), cosmetics: env("STRIPE_PRICE_COSMETICS") };
 const SUB_RECHECK_MS = 60 * 60 * 1000; // a subscription is re-checked with Twitch at most once an hour
 const SESSION_DAYS = 30;
 
@@ -57,6 +65,10 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS grants (
     user_id TEXT NOT NULL, item TEXT NOT NULL, source TEXT NOT NULL, created INTEGER NOT NULL,
     PRIMARY KEY (user_id, item)
+  );
+  CREATE TABLE IF NOT EXISTS payments (
+    session_id TEXT PRIMARY KEY, payment_intent TEXT, user_id TEXT NOT NULL, item TEXT NOT NULL,
+    amount INTEGER, currency TEXT, status TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL
   );
 `);
 
@@ -158,6 +170,73 @@ async function refreshSub(u: User): Promise<User> {
   }
 }
 
+// ---------- Stripe ----------
+const ITEM_NAMES: Record<Item, string> = { download: "the downloads", cosmetics: "the bonus themes" };
+const canBuy = (item: Item) => !!STRIPE_SECRET_KEY && !!STRIPE_WEBHOOK_SECRET && !!STRIPE_PRICES[item];
+async function stripe(path: string, form?: Record<string, string>) {
+  const r = await fetch(`https://api.stripe.com/v1/${path}`, {
+    method: form ? "POST" : "GET",
+    headers: { Authorization: `Bearer ${STRIPE_SECRET_KEY}`, ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
+    body: form ? new URLSearchParams(form) : undefined,
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error(`stripe ${path}: ${r.status} ${j?.error?.message ?? ""}`);
+  return j;
+}
+// Prices shown on the unlock page, read from Stripe and kept for ten minutes.
+const priceCache = new Map<string, { label: string; at: number }>();
+async function priceLabel(item: Item): Promise<string> {
+  const id = STRIPE_PRICES[item];
+  const hit = priceCache.get(id);
+  if (hit && Date.now() - hit.at < 600_000) return hit.label;
+  try {
+    const p = await stripe(`prices/${encodeURIComponent(id)}`);
+    const label = new Intl.NumberFormat("en-US", { style: "currency", currency: String(p.currency).toUpperCase() }).format(p.unit_amount / 100);
+    priceCache.set(id, { label, at: Date.now() });
+    return label;
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : e);
+    return "";
+  }
+}
+// Stripe signs each webhook: header "t=<time>,v1=<hex hmac of '<time>.<body>'>".
+async function stripeSigned(body: string, header: string | null): Promise<boolean> {
+  if (!header || !STRIPE_WEBHOOK_SECRET) return false;
+  const parts = header.split(",").map((p) => p.split("=") as [string, string]);
+  const t = parts.find(([k]) => k === "t")?.[1];
+  const sigs = parts.filter(([k]) => k === "v1").map(([, v]) => v);
+  if (!t || !sigs.length || Math.abs(Date.now() / 1000 - Number(t)) > 300) return false;
+  const k = await crypto.subtle.importKey("raw", enc.encode(STRIPE_WEBHOOK_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(`${t}.${body}`)));
+  const hex = Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+  return sigs.some((s) => sameText(s, hex));
+}
+// A paid checkout unlocks its item; a refund or a dispute locks it again. Each event may
+// arrive more than once, so every step is safe to repeat.
+function stripeEvent(ev: { type: string; data: { object: Record<string, unknown> } }) {
+  const o = ev.data.object;
+  const now = Date.now();
+  if (ev.type === "checkout.session.completed" || ev.type === "checkout.session.async_payment_succeeded" || ev.type === "checkout.session.async_payment_failed") {
+    const sid = String(o.id), user = String(o.client_reference_id ?? ""), item = String((o.metadata as Record<string, string>)?.item ?? "");
+    if (!/^\d+$/.test(user) || !ITEMS.includes(item as Item)) return;
+    const paid = o.payment_status === "paid";
+    const status = paid ? "paid" : ev.type.endsWith("failed") ? "failed" : "pending";
+    db.prepare(`INSERT INTO payments (session_id, payment_intent, user_id, item, amount, currency, status, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(session_id) DO UPDATE SET payment_intent = excluded.payment_intent, status = CASE WHEN payments.status IN ('refunded','disputed') THEN payments.status ELSE excluded.status END, updated = excluded.updated`)
+      .run(sid, o.payment_intent ? String(o.payment_intent) : null, user, item, Number(o.amount_total ?? 0), String(o.currency ?? ""), status, now, now);
+    const row = db.prepare("SELECT status FROM payments WHERE session_id = ?").get(sid) as { status: string };
+    if (row.status === "paid") db.prepare("INSERT OR IGNORE INTO grants (user_id, item, source, created) VALUES (?, ?, ?, ?)").run(user, item, "stripe:" + sid, now);
+  } else if ((ev.type === "charge.refunded" && o.refunded === true) || ev.type === "charge.dispute.created") {
+    const pi = String(o.payment_intent ?? "");
+    if (!pi) return;
+    const status = ev.type === "charge.refunded" ? "refunded" : "disputed";
+    for (const p of db.prepare("SELECT session_id FROM payments WHERE payment_intent = ?").all(pi) as { session_id: string }[]) {
+      db.prepare("UPDATE payments SET status = ?, updated = ? WHERE session_id = ?").run(status, now, p.session_id);
+      db.prepare("DELETE FROM grants WHERE source = ?").run("stripe:" + p.session_id);
+    }
+  }
+}
+
 // ---------- Who has what ----------
 interface Access { download: boolean; cosmetics: boolean; owner: boolean; sub: boolean }
 async function accessFor(id: string): Promise<{ user: User; access: Access } | null> {
@@ -206,10 +285,10 @@ function json(req: Request, data: unknown, status = 200): Response {
   cors(req, h);
   return new Response(JSON.stringify(data), { status, headers: h });
 }
-function redirect(to: string, extra: [string, string][] = []): Response {
+function redirect(to: string, extra: [string, string][] = [], status = 302): Response {
   const h = new Headers({ Location: to, "Cache-Control": "no-store" });
   for (const [k, v] of extra) h.append(k, v);
-  return new Response(null, { status: 302, headers: h });
+  return new Response(null, { status, headers: h });
 }
 // Only send people back to our own pages after signing in.
 function safeReturn(raw: string | null): string {
@@ -276,6 +355,7 @@ async function page(req: Request): Promise<Response> {
         <li><span>Downloads</span>${yes(a.access.download)}</li>
         <li><span>Bonus themes</span>${yes(a.access.cosmetics)}</li>
       </ul>
+      ${await buyButtons(a.access)}
       ${a.access.download ? `<div class="dl">
         <a class="btn" href="/download/sudoku-on-stream.zip">Download the stream version</a>
         <a class="btn ghost" href="/download/sudoku-offline.zip">Download the solo, offline copy</a>
@@ -290,9 +370,23 @@ async function page(req: Request): Promise<Response> {
       <p class="small">Signing in only reads your Twitch name and whether you subscribe to ${esc(OWNER_LOGIN)}. Nothing is posted, and you can sign out any time.</p>`;
   }
   const msg = notice === "locked" ? `<p class="notice">That download is locked for this account. See below for how to unlock it.</p>`
-    : notice === "error" ? `<p class="notice">Twitch sign-in didn't finish. Please try again.</p>` : "";
-  const html = t.replace("{{who}}", msg + who).replaceAll("{{owner}}", esc(OWNER_LOGIN)).replaceAll("{{site}}", SITE_URL);
+    : notice === "error" ? `<p class="notice">Twitch sign-in didn't finish. Please try again.</p>`
+    : notice === "paid" ? `<p class="notice good">Thanks for supporting the game! Your unlock shows here as soon as Stripe confirms the payment, usually within a few seconds. Refresh if it isn't there yet.</p>`
+    : notice === "buyerror" ? `<p class="notice">Checkout couldn't start just now. Nothing was charged. Please try again in a bit.</p>` : "";
+  const buyHow = (["download", "cosmetics"] as Item[]).some(canBuy)
+    ? `<p><b>Not subscribed?</b> Sign in above and you can buy either one once, on Stripe's checkout page. It stays unlocked for that Twitch account.</p>` : "";
+  const html = t.replace("{{who}}", msg + who).replaceAll("{{owner}}", esc(OWNER_LOGIN)).replaceAll("{{site}}", SITE_URL).replace("<!--buy-how-->", buyHow);
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
+async function buyButtons(access: Access): Promise<string> {
+  const rows: string[] = [];
+  for (const item of ITEMS) {
+    if (access[item] || !canBuy(item)) continue;
+    const price = await priceLabel(item);
+    rows.push(`<form method="post" action="/buy/${item}"><button class="btn" type="submit">Buy ${ITEM_NAMES[item]}${price ? ` · ${esc(price)}` : ""}</button></form>`);
+  }
+  return rows.length ? `<div class="buy">${rows.join("")}<p class="small">One-time payment on Stripe's checkout page, unlocked for this Twitch account for good. Card details go to Stripe, never to this site.</p></div>` : "";
 }
 
 // ---------- Routes ----------
@@ -311,6 +405,51 @@ async function handle(req: Request): Promise<Response> {
   }
 
   if (path === "/" || path === "/index.html") return await page(req);
+
+  // Buying an unlock: a form on the unlock page posts here; the viewer goes to Stripe's checkout.
+  const buy = path.match(/^\/buy\/(download|cosmetics)$/);
+  if (buy) {
+    const item = buy[1] as Item;
+    if (req.method !== "POST") return redirect(PUBLIC_URL + "/");
+    const origin = req.headers.get("origin");
+    if (origin && origin !== PUBLIC_URL) return new Response("Forbidden", { status: 403 });
+    const id = await sessionUser(req);
+    if (!id) return redirect(`${PUBLIC_URL}/auth/login`, [], 303);
+    const a = await accessFor(id);
+    if (!a || a.access[item] || !canBuy(item)) return redirect(PUBLIC_URL + "/", [], 303);
+    try {
+      const s = await stripe("checkout/sessions", {
+        mode: "payment",
+        "line_items[0][price]": STRIPE_PRICES[item],
+        "line_items[0][quantity]": "1",
+        client_reference_id: a.user.id,
+        "metadata[item]": item,
+        "metadata[twitch_login]": a.user.login,
+        "payment_intent_data[metadata][item]": item,
+        "payment_intent_data[metadata][twitch_login]": a.user.login,
+        success_url: `${PUBLIC_URL}/?m=paid`,
+        cancel_url: `${PUBLIC_URL}/`,
+      });
+      return redirect(String(s.url), [], 303);
+    } catch (e) {
+      console.error("checkout failed:", e instanceof Error ? e.message : e);
+      return redirect(PUBLIC_URL + "/?m=buyerror", [], 303);
+    }
+  }
+
+  // Stripe tells us about payments here (signed, so nobody else can fake one).
+  if (path === "/stripe/webhook") {
+    if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
+    const body = await req.text();
+    if (!(await stripeSigned(body, req.headers.get("stripe-signature")))) return new Response("Bad signature", { status: 400 });
+    try {
+      stripeEvent(JSON.parse(body));
+    } catch (e) {
+      console.error("webhook failed:", e instanceof Error ? e.message : e);
+      return new Response("Error", { status: 500 });
+    }
+    return new Response("ok");
+  }
 
   if (path === "/auth/login") {
     const nonce = b64url(crypto.getRandomValues(new Uint8Array(16)));
