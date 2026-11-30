@@ -30,8 +30,8 @@ const OWNER_LOGIN = env("OWNER_LOGIN", "stonedsheamus").toLowerCase();
 const FULL_ACCESS = new Set([OWNER_LOGIN, ...env("FULL_ACCESS_LOGINS").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean)]);
 // Pages allowed to ask "what's unlocked?" with the viewer's sign-in cookie.
 const ALLOWED_ORIGINS = new Set([SITE_URL, PUBLIC_URL, ...env("ALLOWED_ORIGINS").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean)]);
-// What a subscription to the owner's channel unlocks: "download" (default), or "download,cosmetics".
-const SUB_UNLOCKS = new Set(env("SUB_UNLOCKS", "download").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean));
+// What a subscription to the owner's channel unlocks: "download,cosmetics" (default), or just one of them.
+const SUB_UNLOCKS = new Set(env("SUB_UNLOCKS", "download,cosmetics").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean));
 const DB_PATH = env("DB_PATH", "./data/sudoku.sqlite");
 const SUB_RECHECK_MS = 60 * 60 * 1000; // a subscription is re-checked with Twitch at most once an hour
 const SESSION_DAYS = 30;

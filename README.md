@@ -16,8 +16,8 @@ Prefer to run it from your own computer? The download is an unlock: see **[sudok
 
 The game is free to play, on stream or solo. Two extras unlock at **[sudoku.tavernworks.dev](https://sudoku.tavernworks.dev/)** with a Twitch sign-in:
 
-- **The downloads** (the stream version to run from your computer, and the solo offline copy): free for subscribers of stonedsheamus on Twitch.
-- **Bonus themes:** Moonlit Grove, Dragonfire and Frost Keep, under **View → Theme** (or **Look** in solo play). Locked ones show a 🔒.
+- **The downloads** (the stream version to run from your computer, and the solo offline copy): included for subscribers of stonedsheamus on Twitch.
+- **Bonus themes:** Moonlit Grove, Dragonfire and Frost Keep, under **View → Theme** (or **Look** in solo play). Also included for subscribers. Locked ones show a 🔒.
 
 Signed in on the setup screen at tavernworks.dev/sudoku/play, your **stream key** goes into the Browser Source link by itself (`&key=…`), so the bonus themes work in OBS with no sign-in there. A key only works on its own account's channel (or in solo play).
 

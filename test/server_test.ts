@@ -88,18 +88,22 @@ Deno.test("a state that doesn't match the cookie is refused", async () => {
   assert(cb2.headers.get("location") === BASE + "/", "never returns to another site");
 });
 
-Deno.test("subscriber: download unlocked, bonus themes still locked", async () => {
+Deno.test("subscriber: download and bonus themes unlocked", async () => {
   const s = await signIn("code-sub");
   const { j } = await me({ cookie: s });
-  assert(j.signedIn && j.sub && j.download && !j.cosmetics && !j.owner, JSON.stringify(j));
+  assert(j.signedIn && j.sub && j.download && j.cosmetics && j.key && !j.owner, JSON.stringify(j));
   const d = await handle(new Request(`${BASE}/download/sudoku-offline.zip`, { headers: { cookie: `sos_session=${encodeURIComponent(s)}` } }));
   assert(d.status === 200 && d.headers.get("content-type") === "application/zip", "download served");
   await d.arrayBuffer();
   const t = await handle(new Request(`${BASE}/themes.css`, { headers: { cookie: `sos_session=${encodeURIComponent(s)}` } }));
-  assert(t.status === 403, "themes locked for a plain sub");
+  assert(t.status === 200, "themes served to a sub");
+  const obs = await me({ key: j.key, channel: "subbie", origin: "null" });
+  assert(obs.j.cosmetics, "a sub's key works on their own channel");
+  const his = await me({ key: j.key, channel: "stonedsheamus", origin: "null" });
+  assert(!his.j.cosmetics, "a sub's key doesn't work on another channel");
 });
 
-Deno.test("not a subscriber: download locked", async () => {
+Deno.test("not a subscriber: download and themes locked", async () => {
   const s = await signIn("code-plain");
   const { j } = await me({ cookie: s });
   assert(j.signedIn && !j.sub && !j.download && !j.cosmetics, JSON.stringify(j));
