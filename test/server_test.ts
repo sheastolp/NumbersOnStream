@@ -1,0 +1,150 @@
+// deno test --allow-env --allow-read --allow-write --allow-run=unzip test/server_test.ts
+// Twitch is faked, so this needs no network.
+Deno.env.set("DB_PATH", ":memory:");
+Deno.env.set("TWITCH_CLIENT_ID", "cid");
+Deno.env.set("TWITCH_CLIENT_SECRET", "csecret");
+Deno.env.set("SESSION_SECRET", "x".repeat(64));
+Deno.env.set("OWNER_LOGIN", "stonedsheamus");
+
+// Fake Twitch: viewer 111 "subbie" subscribes, 222 "plain" doesn't, 999 is the owner.
+const USERS: Record<string, { id: string; login: string; display_name: string }> = {
+  "code-sub": { id: "111", login: "subbie", display_name: "Subbie" },
+  "code-plain": { id: "222", login: "plain", display_name: "Plain" },
+  "code-owner": { id: "999", login: "stonedsheamus", display_name: "StonedSheamus" },
+};
+let lastToken = "";
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  if (url.href.startsWith("https://id.twitch.tv/oauth2/token")) {
+    const p = new URLSearchParams(String(init?.body));
+    const code = p.get("code") ?? "";
+    lastToken = code;
+    return Response.json({ access_token: "tok-" + code, refresh_token: "ref-" + code, expires_in: 3600 });
+  }
+  if (url.hostname === "api.twitch.tv") {
+    const tok = new Headers(init?.headers).get("Authorization")!.replace("Bearer tok-", "");
+    if (url.pathname === "/helix/users" && url.searchParams.get("login")) return Response.json({ data: [{ id: "999", login: "stonedsheamus" }] });
+    if (url.pathname === "/helix/users") return Response.json({ data: [USERS[tok]] });
+    if (url.pathname === "/helix/subscriptions/user") {
+      return url.searchParams.get("user_id") === "111" ? Response.json({ data: [{ tier: "1000" }] }) : new Response("{}", { status: 404 });
+    }
+  }
+  return realFetch(input, init);
+}) as typeof fetch;
+
+const { handle, buildZip } = await import("../server.ts");
+const BASE = "https://sudoku.tavernworks.dev";
+const SITE = "https://tavernworks.dev";
+
+function assert(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new Error(msg);
+}
+const cookieOf = (r: Response, name: string) => {
+  for (const c of r.headers.getSetCookie()) if (c.startsWith(name + "=")) return decodeURIComponent(c.split(";")[0].slice(name.length + 1));
+  return "";
+};
+
+async function signIn(code: string): Promise<string> {
+  const start = await handle(new Request(`${BASE}/auth/login?return=${encodeURIComponent(SITE + "/sudoku/play/")}`));
+  assert(start.status === 302, "login redirects");
+  const to = new URL(start.headers.get("location")!);
+  assert(to.hostname === "id.twitch.tv" && to.searchParams.get("scope") === "user:read:subscriptions", "asks only for the sub-read scope");
+  const nonce = cookieOf(start, "sos_state");
+  const cb = await handle(new Request(`${BASE}/auth/callback?code=${code}&state=${encodeURIComponent(to.searchParams.get("state")!)}`, { headers: { cookie: `sos_state=${nonce}` } }));
+  assert(cb.status === 302 && cb.headers.get("location") === SITE + "/sudoku/play/", "callback returns to the game: " + cb.headers.get("location"));
+  const s = cookieOf(cb, "sos_session");
+  assert(s, "session cookie set");
+  return s;
+}
+const me = async (opts: { cookie?: string; key?: string; channel?: string; origin?: string }) => {
+  const q = new URLSearchParams();
+  if (opts.key) q.set("key", opts.key);
+  if (opts.channel) q.set("channel", opts.channel);
+  const h: Record<string, string> = { origin: opts.origin ?? SITE };
+  if (opts.cookie) h.cookie = `sos_session=${encodeURIComponent(opts.cookie)}`;
+  const r = await handle(new Request(`${BASE}/api/me?${q}`, { headers: h }));
+  return { r, j: await r.json() };
+};
+
+Deno.test("signed out: nothing unlocked, downloads ask for sign-in, themes refused", async () => {
+  const { j, r } = await me({});
+  assert(!j.signedIn && !j.download && !j.cosmetics && j.key === null, "nothing unlocked");
+  assert(r.headers.get("access-control-allow-origin") === SITE && r.headers.get("access-control-allow-credentials") === "true", "site may ask with its cookie");
+  const d = await handle(new Request(`${BASE}/download/sudoku-on-stream.zip`));
+  assert(d.status === 302 && d.headers.get("location")!.startsWith(BASE + "/auth/login"), "download sends to sign-in");
+  const t = await handle(new Request(`${BASE}/themes.css`));
+  assert(t.status === 403, "themes locked");
+});
+
+Deno.test("a state that doesn't match the cookie is refused", async () => {
+  const start = await handle(new Request(`${BASE}/auth/login`));
+  const st = new URL(start.headers.get("location")!).searchParams.get("state")!;
+  const cb = await handle(new Request(`${BASE}/auth/callback?code=code-sub&state=${encodeURIComponent(st)}`, { headers: { cookie: "sos_state=wrong" } }));
+  assert(cb.headers.get("location") === BASE + "/?m=error", "refused");
+  const evil = await handle(new Request(`${BASE}/auth/login?return=${encodeURIComponent("https://evil.example/")}`));
+  const st2 = new URL(evil.headers.get("location")!).searchParams.get("state")!;
+  const cb2 = await handle(new Request(`${BASE}/auth/callback?code=code-sub&state=${encodeURIComponent(st2)}`, { headers: { cookie: `sos_state=${cookieOf(evil, "sos_state")}` } }));
+  assert(cb2.headers.get("location") === BASE + "/", "never returns to another site");
+});
+
+Deno.test("subscriber: download unlocked, bonus themes still locked", async () => {
+  const s = await signIn("code-sub");
+  const { j } = await me({ cookie: s });
+  assert(j.signedIn && j.sub && j.download && !j.cosmetics && !j.owner, JSON.stringify(j));
+  const d = await handle(new Request(`${BASE}/download/sudoku-offline.zip`, { headers: { cookie: `sos_session=${encodeURIComponent(s)}` } }));
+  assert(d.status === 200 && d.headers.get("content-type") === "application/zip", "download served");
+  await d.arrayBuffer();
+  const t = await handle(new Request(`${BASE}/themes.css`, { headers: { cookie: `sos_session=${encodeURIComponent(s)}` } }));
+  assert(t.status === 403, "themes locked for a plain sub");
+});
+
+Deno.test("not a subscriber: download locked", async () => {
+  const s = await signIn("code-plain");
+  const { j } = await me({ cookie: s });
+  assert(j.signedIn && !j.sub && !j.download && !j.cosmetics, JSON.stringify(j));
+  const d = await handle(new Request(`${BASE}/download/sudoku-on-stream.zip`, { headers: { cookie: `sos_session=${encodeURIComponent(s)}` } }));
+  assert(d.status === 302 && d.headers.get("location") === BASE + "/?m=locked", "locked page");
+});
+
+Deno.test("owner: everything, and a stream key for OBS bound to his channel", async () => {
+  const s = await signIn("code-owner");
+  const { j } = await me({ cookie: s });
+  assert(j.owner && j.download && j.cosmetics && j.key, JSON.stringify(j));
+  const t = await handle(new Request(`${BASE}/themes.css`, { headers: { cookie: `sos_session=${encodeURIComponent(s)}` } }));
+  assert(t.status === 200 && (await t.text()).includes("th-dragonfire"), "themes served");
+  // OBS: no cookie, key in the link
+  const obs = await me({ key: j.key, channel: "stonedsheamus", origin: "null" });
+  assert(obs.j.cosmetics && !obs.j.signedIn, "key works on his channel: " + JSON.stringify(obs.j));
+  assert(obs.r.headers.get("access-control-allow-origin") === "*" && !obs.r.headers.get("access-control-allow-credentials"), "no cookie for other origins");
+  const other = await me({ key: j.key, channel: "someoneelse", origin: "null" });
+  assert(!other.j.cosmetics, "key doesn't work on another channel");
+  const solo = await me({ key: j.key, origin: "null" });
+  assert(solo.j.cosmetics, "key works in solo play");
+  const forged = await me({ key: "999.AAAAAAAAAAAAAAAAAAAAAA", channel: "stonedsheamus", origin: "null" });
+  assert(!forged.j.cosmetics, "forged key refused");
+  const css = await handle(new Request(`${BASE}/themes.css?key=${encodeURIComponent(j.key)}`));
+  assert(css.status === 200, "themes by key");
+  // A cookie sent from a page that isn't ours is ignored.
+  const cross = await me({ cookie: s, origin: "https://evil.example" });
+  assert(!cross.j.signedIn && !cross.j.cosmetics, "cookie ignored cross-site");
+});
+
+Deno.test("the zips match tools/package.sh and unzip cleanly", async () => {
+  for (const kind of ["stream", "offline"] as const) {
+    const z = await buildZip(kind);
+    const f = await Deno.makeTempFile({ suffix: ".zip" });
+    await Deno.writeFile(f, z.data);
+    const out = await new Deno.Command("unzip", { args: ["-l", f], stdout: "piped" }).output();
+    const list = new TextDecoder().decode(out.stdout);
+    const test = await new Deno.Command("unzip", { args: ["-tq", f], stdout: "piped" }).output();
+    assert(test.success, "unzip -t passes");
+    if (kind === "stream") assert(list.includes("sudoku-on-stream/control.html") && list.includes("sudoku-on-stream/js/twitch.js"), "stream files");
+    else {
+      assert(list.includes("sudoku-offline/READ ME.txt") && !list.includes("twitch.js") && !list.includes("control.html"), "offline files");
+      const ex = await new Deno.Command("unzip", { args: ["-p", f, "sudoku-offline/index.html"], stdout: "piped" }).output();
+      assert(new TextDecoder().decode(ex.stdout).includes("SUDOKU_SOLO_ONLY = true"), "offline opens in solo");
+    }
+    await Deno.remove(f);
+  }
+});

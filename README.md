@@ -10,7 +10,16 @@ Viewers type a cell and a number in chat, for example `B7 4` (the space is optio
 
 Go to **[tavernworks.dev/sudoku](https://tavernworks.dev/sudoku/)**, type your channel name, and paste the link it gives you into an OBS Browser Source (1920 × 1080). The page has the full step-by-step guide.
 
-Prefer to run it from your own computer? Download **[sudoku-on-stream.zip](https://tavernworks.dev/sudoku/sudoku-on-stream.zip)**, unzip it, and open `START HERE.txt`.
+Prefer to run it from your own computer? The download is an unlock: see **[sudoku.tavernworks.dev](https://sudoku.tavernworks.dev/)** for how to get it. Unzip it and open `START HERE.txt`.
+
+## Extras: bonus themes and the download
+
+The game is free to play, on stream or solo. Two extras unlock at **[sudoku.tavernworks.dev](https://sudoku.tavernworks.dev/)** with a Twitch sign-in:
+
+- **The downloads** (the stream version to run from your computer, and the solo offline copy): free for subscribers of stonedsheamus on Twitch.
+- **Bonus themes:** Moonlit Grove, Dragonfire and Frost Keep, under **View → Theme** (or **Look** in solo play). Locked ones show a 🔒.
+
+Signed in on the setup screen at tavernworks.dev/sudoku/play, your **stream key** goes into the Browser Source link by itself (`&key=…`), so the bonus themes work in OBS with no sign-in there. A key only works on its own account's channel (or in solo play).
 
 ## Play it yourself (no stream)
 
@@ -191,6 +200,7 @@ On tavernworks.dev the game page also loads the site's `/stage.js`, which lets R
 | `rosin` | — | `1` = leaves an empty framed 9:16 portrait at the bottom right of the side panel, right above the footer, for Rosin or another on-screen co-host. At 1920 × 1080 it is 225 × 400 px at x 1646, y 615: give the OBS browser source that width and height and set its position there, with no stretching. The scores and Live feed move to its left |
 | `window` | on | `0` drops the player-style window frame and its menu bar |
 | `theme` | parchment | Starting colours if none has been picked yet: `tavernworks` for the alternative. View → Theme changes it and the game remembers |
+| `key` | — | Stream key from sudoku.tavernworks.dev: turns on the bonus themes you've unlocked, in OBS or a downloaded copy |
 | `demo` | — | `1` = simulated viewers |
 | `pace` | `4` | Demo only: average seconds between the simulated viewers' messages |
 | `test` | — | `1` = shows a text box so you can type "chat" messages yourself |
@@ -211,5 +221,6 @@ On tavernworks.dev the game page also loads the site's `/stage.js`, which lets R
 - `START HERE.txt`: short setup steps for people who downloaded the zip
 - `tools/package.sh`: builds `dist/sudoku-on-stream.zip` and `dist/sudoku-offline.zip`; given a path to the tavernworks site (`tools/package.sh ../tavernworks`) it also publishes the hosted copy to `/sudoku/play/` and both zips to `/sudoku/`
 - `tools/offline-readme.txt`: the `READ ME.txt` that goes in the offline zip
+- `server.ts` (with `server/`): the unlock server at sudoku.tavernworks.dev: Twitch sign-in, who has which extra, the downloads and the bonus themes' stylesheet. It runs on the Yoga laptop like the Tavernworks bots (`bot-host/` in the tavernworks repo); settings in `.env.example`. Tests: `deno test --allow-env --allow-read --allow-write --allow-run=unzip test/`
 
 It uses plain HTML/JS with no build step and no dependencies, so it works straight from disk (`file://`).

@@ -4,9 +4,11 @@
 #   tools/package.sh                     builds dist/sudoku-on-stream.zip (the stream
 #                                        version) and dist/sudoku-offline.zip (solo play
 #                                        only: no Twitch, no OBS, no internet)
-#   tools/package.sh ../tavernworks      also publishes them to the website:
-#                                        the hosted game at /sudoku/play/ and
-#                                        both zips at /sudoku/
+#   tools/package.sh ../tavernworks      also publishes the hosted game to the
+#                                        website at /sudoku/play/. The zips are
+#                                        not published there any more: they're
+#                                        unlocks, served by server.ts at
+#                                        sudoku.tavernworks.dev/download/
 #
 # The game has no build step; this only copies the files people need.
 set -euo pipefail
@@ -41,7 +43,8 @@ if [ $# -ge 1 ]; then
   rm -rf "$PLAY"
   mkdir -p "$PLAY"
   cp -r index.html "Play Sudoku.html" control.html css js VERSION "$PLAY/"
-  cp dist/sudoku-on-stream.zip "$SITE/sudoku/sudoku-on-stream.zip"
-  cp dist/sudoku-offline.zip "$SITE/sudoku/sudoku-offline.zip"
-  echo "Published v$VERSION to $SITE/sudoku/ (play/, sudoku-on-stream.zip and sudoku-offline.zip)"
+  # The zips used to sit here, open to anyone. They're unlocks now (server.ts), so make sure
+  # the public site repo doesn't keep a copy.
+  rm -f "$SITE/sudoku/sudoku-on-stream.zip" "$SITE/sudoku/sudoku-offline.zip"
+  echo "Published v$VERSION to $SITE/sudoku/play/ (the zips are served by sudoku.tavernworks.dev)"
 fi

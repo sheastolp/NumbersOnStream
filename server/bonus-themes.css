@@ -1,0 +1,59 @@
+/* Sudoku on Stream: bonus themes. Served by the unlock server (/themes.css) only to
+   accounts that have them, so they aren't part of the public stylesheet.
+   Each one builds on the Tavernworks theme (body.tw) and swaps its colours. */
+
+/* ---------- Moonlit Grove: deep forest, silver moonlight, moss-green board ---------- */
+body.tw.th-grove {
+  --room: #0b120d; --oak: #22301f; --oak-dark: #121a10; --oak-edge: #3c5233;
+  --bg: #0c140f; --bg2: #132017;
+  --panel: rgba(18, 30, 22, 0.94);
+  --line: #2b3d2c; --line-strong: #b9c8d6;
+  --text: #e6efe4; --muted: #a5b7a2;
+  --accent: #c3d3e0; --accent2: #e4eef6;
+  --good: #8fc98a; --bad: #e0806a;
+  --b-empty: #eef3e6; --b-given-bg: #d3dfc4; --b-given: #17251a; --b-claimed-bg: #f6f9f1;
+  --b-line: #a9bb9b; --b-line-strong: #2c4430; --b-coord: #6f8a6a; --b-note: #3a5a44; --b-hint: #5f7560; --b-mark: #4f7d9b;
+  --chrome: #111b14; --chrome2: #1c2b20; --chrome-line: #2b3d2c; --chrome-edge: #080d09; --chrome-text: #dbe6d8; --well: #080d09;
+  background:
+    radial-gradient(ellipse 50% 40% at 82% -8%, rgba(214, 228, 240, 0.18), transparent 70%),
+    radial-gradient(ellipse 70% 45% at 30% 110%, rgba(70, 120, 80, 0.18), transparent 70%),
+    var(--bg);
+}
+
+/* ---------- Dragonfire: charcoal and ember, gold-on-red lines ---------- */
+body.tw.th-dragonfire {
+  --room: #120a08; --oak: #2e1410; --oak-dark: #180908; --oak-edge: #5a2216;
+  --bg: #110908; --bg2: #1c0e0b;
+  --panel: rgba(30, 14, 11, 0.94);
+  --line: #45201a; --line-strong: #f0a23a;
+  --text: #f6e6d8; --muted: #c6a08a;
+  --accent: #ef7a33; --accent2: #ffc35a;
+  --good: #9ccf6e; --bad: #ff5b4a;
+  --b-empty: #fbf0e2; --b-given-bg: #f0d3b2; --b-given: #2a0d06; --b-claimed-bg: #fff8ef;
+  --b-line: #d9ad8a; --b-line-strong: #7a1e10; --b-coord: #a2593a; --b-note: #8a3414; --b-hint: #8a5a40; --b-mark: #d2531c;
+  --chrome: #1a0c0a; --chrome2: #2b130f; --chrome-line: #45201a; --chrome-edge: #0b0504; --chrome-text: #f0d8c4; --well: #0b0504;
+  background:
+    radial-gradient(ellipse 80% 45% at 50% 115%, rgba(239, 96, 34, 0.26), transparent 70%),
+    radial-gradient(ellipse 60% 35% at 50% -10%, rgba(255, 195, 90, 0.10), transparent 70%),
+    var(--bg);
+}
+
+/* ---------- Frost Keep: slate stone, ice-blue board, steel lines ---------- */
+body.tw.th-frost {
+  --room: #0b0f15; --oak: #29323f; --oak-dark: #151b24; --oak-edge: #4a5a6e;
+  --bg: #0c1118; --bg2: #141b25;
+  --panel: rgba(20, 27, 38, 0.94);
+  --line: #2e3a4b; --line-strong: #9fd3f2;
+  --text: #e8f1f8; --muted: #a2b3c4;
+  --accent: #7cc4ec; --accent2: #c9ecff;
+  --good: #86d1a9; --bad: #f07a7a;
+  --b-empty: #eef5fb; --b-given-bg: #d2e3f0; --b-given: #0f1d2b; --b-claimed-bg: #f8fbfe;
+  --b-line: #a7bfd2; --b-line-strong: #24405a; --b-coord: #6a87a0; --b-note: #2d5a80; --b-hint: #5c7488; --b-mark: #2a86c0;
+  --chrome: #121923; --chrome2: #1d2734; --chrome-line: #2e3a4b; --chrome-edge: #070a0f; --chrome-text: #d6e3ee; --well: #070a0f;
+  background:
+    radial-gradient(ellipse 70% 45% at 50% -12%, rgba(159, 211, 242, 0.18), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 50% 112%, rgba(120, 160, 200, 0.10), transparent 70%),
+    var(--bg);
+}
+
+body.tw.th-grove.transparent, body.tw.th-dragonfire.transparent, body.tw.th-frost.transparent { background: transparent; }
