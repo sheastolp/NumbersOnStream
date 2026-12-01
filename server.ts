@@ -41,6 +41,11 @@ const DB_PATH = env("DB_PATH", "./data/sudoku.sqlite");
 const STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY");
 const STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET");
 const STRIPE_PRICES: Record<string, string> = { download: env("STRIPE_PRICE_DOWNLOAD"), cosmetics: env("STRIPE_PRICE_COSMETICS") };
+// Managed Payments: Stripe is the merchant of record and handles sales tax and VAT (an extra
+// 3.5% a sale). Needs it turned on in the Stripe account and a tax code on each product.
+const STRIPE_MANAGED = /^(1|true|yes|on)$/i.test(env("STRIPE_MANAGED_PAYMENTS"));
+// Managed Payments needs API version 2025-03-31.basil or later; pinning it keeps responses steady.
+const STRIPE_VERSION = "2025-03-31.basil";
 const SUB_RECHECK_MS = 60 * 60 * 1000; // a subscription is re-checked with Twitch at most once an hour
 const SESSION_DAYS = 30;
 
@@ -176,7 +181,7 @@ const canBuy = (item: Item) => !!STRIPE_SECRET_KEY && !!STRIPE_WEBHOOK_SECRET &&
 async function stripe(path: string, form?: Record<string, string>) {
   const r = await fetch(`https://api.stripe.com/v1/${path}`, {
     method: form ? "POST" : "GET",
-    headers: { Authorization: `Bearer ${STRIPE_SECRET_KEY}`, ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
+    headers: { Authorization: `Bearer ${STRIPE_SECRET_KEY}`, "Stripe-Version": STRIPE_VERSION, ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
     body: form ? new URLSearchParams(form) : undefined,
   });
   const j = await r.json();
@@ -429,6 +434,7 @@ async function handle(req: Request): Promise<Response> {
         "payment_intent_data[metadata][twitch_login]": a.user.login,
         success_url: `${PUBLIC_URL}/?m=paid`,
         cancel_url: `${PUBLIC_URL}/`,
+        ...(STRIPE_MANAGED ? { "managed_payments[enabled]": "true" } : {}),
       });
       return redirect(String(s.url), [], 303);
     } catch (e) {

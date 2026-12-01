@@ -9,6 +9,7 @@ Deno.env.set("STRIPE_SECRET_KEY", "sk_test_fake");
 Deno.env.set("STRIPE_WEBHOOK_SECRET", "whsec_fake");
 Deno.env.set("STRIPE_PRICE_DOWNLOAD", "price_dl");
 Deno.env.set("STRIPE_PRICE_COSMETICS", "price_th");
+Deno.env.set("STRIPE_MANAGED_PAYMENTS", "true");
 
 // Fake Twitch: viewer 111 "subbie" subscribes, 222 "plain" doesn't, 999 is the owner.
 const USERS: Record<string, { id: string; login: string; display_name: string }> = {
@@ -37,6 +38,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   }
   if (url.hostname === "api.stripe.com") {
     assert(new Headers(init?.headers).get("Authorization") === "Bearer sk_test_fake", "stripe key sent");
+    assert(new Headers(init?.headers).get("Stripe-Version") === "2025-03-31.basil", "API version pinned");
     if (url.pathname.startsWith("/v1/prices/")) return Response.json({ id: url.pathname.split("/").pop(), unit_amount: url.pathname.endsWith("price_dl") ? 500 : 300, currency: "usd" });
     if (url.pathname === "/v1/checkout/sessions") {
       lastCheckout = new URLSearchParams(String(init?.body));
@@ -188,6 +190,7 @@ Deno.test("buying with Stripe: checkout for the signed-in account, unlocked by t
   const go = await handle(new Request(`${BASE}/buy/cosmetics`, { method: "POST", headers: { ...ck, origin: BASE } }));
   assert(go.status === 303 && go.headers.get("location") === "https://checkout.stripe.com/c/pay/cs_test_1", "sent to Stripe");
   assert(lastCheckout.get("client_reference_id") === "222" && lastCheckout.get("metadata[item]") === "cosmetics" && lastCheckout.get("line_items[0][price]") === "price_th" && lastCheckout.get("mode") === "payment", "checkout tied to the account and item");
+  assert(lastCheckout.get("managed_payments[enabled]") === "true", "Managed Payments turned on");
 
   const paid = { type: "checkout.session.completed", data: { object: { id: "cs_test_1", client_reference_id: "222", metadata: { item: "cosmetics" }, payment_status: "paid", payment_intent: "pi_1", amount_total: 300, currency: "usd" } } };
   assert((await webhook(paid, "whsec_wrong")).status === 400, "unsigned webhook refused");
