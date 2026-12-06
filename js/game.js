@@ -48,7 +48,9 @@
   const BONUS = Object.keys(THEMES).filter((k) => THEMES[k].bonus);
   // Solo play remembers its own look, so it never changes the stream's.
   const LS_THEME = cfg.solo ? 'numbersonstream.solo.theme' : 'numbersonstream.theme';
-  const unlocks = { checked: false, signedIn: false, name: null, download: false, cosmetics: false, key: null };
+  // A downloaded copy made for someone with the bonus themes carries them (css/bonus-themes.css).
+  const BUNDLED_THEMES = window.SUDOKU_BONUS_THEMES === true;
+  const unlocks = { checked: false, signedIn: false, name: null, download: false, cosmetics: BUNDLED_THEMES, key: null };
   const themeLocked = (t) => !!(THEMES[t] && THEMES[t].bonus && !unlocks.cosmetics);
   let theme = (() => { try { return localStorage.getItem(LS_THEME); } catch { return null; } })() || cfg.theme;
   function applyTheme(t) {
@@ -78,7 +80,7 @@
       const r = await fetch(`${UNLOCK_API}/api/me?${q}`, { credentials: onWeb ? 'include' : 'omit', cache: 'no-store' });
       if (!r.ok) return;
       const j = await r.json();
-      Object.assign(unlocks, { checked: true, signedIn: !!j.signedIn, name: j.name || null, download: !!j.download, cosmetics: !!j.cosmetics, key: j.key || null });
+      Object.assign(unlocks, { checked: true, signedIn: !!j.signedIn, name: j.name || null, download: !!j.download, cosmetics: !!j.cosmetics || BUNDLED_THEMES, key: j.key || null });
     } catch { return; }
     if (unlocks.cosmetics && !document.getElementById('bonus-themes')) {
       const link = document.createElement('link');
@@ -92,6 +94,7 @@
   }
   const openUnlockPage = () => window.open(UNLOCK_PAGE, '_blank', 'noopener');
   document.querySelectorAll('a.unlock-link').forEach((a) => { a.href = UNLOCK_PAGE; });
+  if (BUNDLED_THEMES) document.querySelectorAll('.unlock-note').forEach((n) => n.remove()); // nothing left to unlock
   try {
     const logo = document.querySelector('.tw-logo');
     if (logo) document.getElementById('favicon').href = 'data:image/svg+xml,' + encodeURIComponent(logo.outerHTML.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"'));
