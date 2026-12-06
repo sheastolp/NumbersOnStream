@@ -323,10 +323,15 @@ async function readTree(rel: string, into: string, out: ZipEntry[]) {
     out.push({ name: into, data: await Deno.readFile(url) });
   }
 }
+// Someone who has the bonus themes when they download gets them inside the copy, so they work
+// with no internet (the offline copy never asks the server) and in solo play from disk.
+const STYLE_LINK = '<link rel="stylesheet" href="css/style.css">';
+const BONUS_LINK = STYLE_LINK + '\n  <link rel="stylesheet" href="css/bonus-themes.css" id="bonus-themes">\n  <script>window.SUDOKU_BONUS_THEMES = true;</script>';
 const zipCache = new Map<string, { version: string; data: Uint8Array<ArrayBuffer> }>();
-async function buildZip(kind: "stream" | "offline"): Promise<{ name: string; data: Uint8Array<ArrayBuffer> }> {
+async function buildZip(kind: "stream" | "offline", themes = false): Promise<{ name: string; data: Uint8Array<ArrayBuffer> }> {
   const version = (await Deno.readTextFile(new URL("VERSION", ROOT))).trim();
-  const cached = zipCache.get(kind);
+  const cacheKey = kind + (themes ? "+themes" : "");
+  const cached = zipCache.get(cacheKey);
   const name = kind === "stream" ? "sudoku-on-stream" : "sudoku-offline";
   if (cached && cached.version === version) return { name, data: cached.data };
   const entries: ZipEntry[] = [];
@@ -339,8 +344,15 @@ async function buildZip(kind: "stream" | "offline"): Promise<{ name: string; dat
     for (const f of ["Play Sudoku.html", "css", "VERSION", "js/sudoku.js", "js/game.js"]) await readTree(f, `${name}/${f}`, entries);
     entries.push({ name: `${name}/READ ME.txt`, data: await Deno.readFile(new URL("tools/offline-readme.txt", ROOT)) });
   }
+  if (themes) {
+    const idx = entries.find((e) => e.name === `${name}/index.html`)!;
+    const html = new TextDecoder().decode(idx.data);
+    if (!html.includes(STYLE_LINK)) throw new Error("index.html no longer loads css/style.css the expected way");
+    idx.data = enc.encode(html.replace(STYLE_LINK, BONUS_LINK));
+    entries.push({ name: `${name}/css/bonus-themes.css`, data: await Deno.readFile(new URL("server/bonus-themes.css", ROOT)) });
+  }
   const data = makeZip(entries);
-  zipCache.set(kind, { version, data });
+  zipCache.set(cacheKey, { version, data });
   return { name, data };
 }
 
@@ -536,7 +548,7 @@ async function handle(req: Request): Promise<Response> {
     if (!id) return redirect(`${PUBLIC_URL}/auth/login?return=${encodeURIComponent(PUBLIC_URL + path)}`);
     const a = await accessFor(id);
     if (!a?.access.download) return redirect(PUBLIC_URL + "/?m=locked");
-    const z = await buildZip(dl[1] === "sudoku-on-stream" ? "stream" : "offline");
+    const z = await buildZip(dl[1] === "sudoku-on-stream" ? "stream" : "offline", a.access.cosmetics);
     return new Response(z.data, {
       headers: { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${z.name}.zip"`, "Cache-Control": "private, no-store" },
     });

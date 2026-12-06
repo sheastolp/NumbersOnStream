@@ -103,13 +103,26 @@ Deno.test("a state that doesn't match the cookie is refused", async () => {
   assert(cb2.headers.get("location") === BASE + "/", "never returns to another site");
 });
 
+async function zipFiles(res: Response): Promise<{ list: string; index: string }> {
+  const f = await Deno.makeTempFile({ suffix: ".zip" });
+  await Deno.writeFile(f, new Uint8Array(await res.arrayBuffer()));
+  const list = new TextDecoder().decode((await new Deno.Command("unzip", { args: ["-l", f], stdout: "piped" }).output()).stdout);
+  const top = list.includes("sudoku-offline/") ? "sudoku-offline" : "sudoku-on-stream";
+  const index = new TextDecoder().decode((await new Deno.Command("unzip", { args: ["-p", f, `${top}/index.html`], stdout: "piped" }).output()).stdout);
+  await Deno.remove(f);
+  return { list, index };
+}
+
 Deno.test("subscriber: download and bonus themes unlocked", async () => {
   const s = await signIn("code-sub");
   const { j } = await me({ cookie: s });
   assert(j.signedIn && j.sub && j.download && j.cosmetics && j.key && !j.owner, JSON.stringify(j));
   const d = await handle(new Request(`${BASE}/download/sudoku-offline.zip`, { headers: { cookie: `sos_session=${encodeURIComponent(s)}` } }));
   assert(d.status === 200 && d.headers.get("content-type") === "application/zip", "download served");
-  await d.arrayBuffer();
+  const z = await zipFiles(d);
+  assert(z.list.includes("sudoku-offline/css/bonus-themes.css") && z.index.includes("SUDOKU_BONUS_THEMES = true") && z.index.includes('href="css/bonus-themes.css"'), "the offline copy carries the bonus themes");
+  const ds = await handle(new Request(`${BASE}/download/sudoku-on-stream.zip`, { headers: { cookie: `sos_session=${encodeURIComponent(s)}` } }));
+  assert((await zipFiles(ds)).list.includes("sudoku-on-stream/css/bonus-themes.css"), "so does the stream version");
   const t = await handle(new Request(`${BASE}/themes.css`, { headers: { cookie: `sos_session=${encodeURIComponent(s)}` } }));
   assert(t.status === 200, "themes served to a sub");
   const obs = await me({ key: j.key, channel: "subbie", origin: "null" });
@@ -213,6 +226,8 @@ Deno.test("buying with Stripe: checkout for the signed-in account, unlocked by t
   await webhook({ type: "charge.refunded", data: { object: { payment_intent: "pi_1", refunded: true } } });
   j = (await me({ cookie: s })).j;
   assert(!j.cosmetics && j.download, "refund locks only what was refunded");
+  const dz = await zipFiles(await handle(new Request(`${BASE}/download/sudoku-offline.zip`, { headers: { cookie: `sos_session=${encodeURIComponent(s)}` } })));
+  assert(!dz.list.includes("bonus-themes.css") && !dz.index.includes("SUDOKU_BONUS_THEMES"), "no bonus themes in the copy without them");
   await webhook(paid); // a late repeat of the old event doesn't re-unlock it
   assert(!(await me({ cookie: s })).j.cosmetics, "stays locked after a refund");
   await webhook({ type: "charge.dispute.created", data: { object: { payment_intent: "pi_2" } } });

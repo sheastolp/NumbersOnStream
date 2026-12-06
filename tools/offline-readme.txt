@@ -17,6 +17,10 @@ HOW TO PLAY
   Pick the level (1 Beginner to 20 Nightmare, or Adaptive, which follows
   how you did) and the puzzle type under "Next puzzle".
 
+  Pick the board's look under "Look". If your account had the bonus
+  themes (Moonlit Grove, Dragonfire, Frost Keep) when you downloaded this
+  copy, they're in it and work offline too.
+
 Your puzzle, best times and settings are saved in this browser, so you can
 close it and carry on later.
 
